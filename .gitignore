@@ -1,0 +1,15 @@
+__pycache__/
+.pytest_cache/
+.venv/
+*.db
+*.db-journal
+.env
+.coverage
+coverage.xml
+htmlcov/
+reports/
+node_modules/
+dist/
+cypress/screenshots/
+cypress/videos/
+.scannerwork/

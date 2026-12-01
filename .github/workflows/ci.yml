@@ -1,0 +1,68 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.0'
+      - run: pip install -r backend/requirements.txt
+      - run: python -m pytest --cov=app --cov-branch --cov-report=xml --cov-report=html --junitxml=reports/pytest.xml
+        working-directory: backend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pytest
+          path: |
+            backend/reports/
+            backend/htmlcov/
+            backend/coverage.xml
+      - run: npm install
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - run: |
+          cd backend
+          python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/nutri-api.log 2>&1 &
+          for i in {1..30}; do curl -fsS http://127.0.0.1:8000/health && exit 0; sleep 1; done
+          cat /tmp/nutri-api.log; exit 1
+      - run: npx newman run ../postman/NutriApp.postman_collection.json --reporters cli,junit --reporter-junit-export reports/newman.xml
+        working-directory: frontend
+      - uses: cypress-io/github-action@v6
+        with:
+          working-directory: frontend
+          install: false
+          start: npm run dev
+          wait-on: 'http://127.0.0.1:5173'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-tests
+          path: |
+            frontend/reports/
+            frontend/cypress/screenshots/
+  sonar:
+    needs: pruebas
+    if: ${{ vars.SONAR_PROJECT_KEY != '' && vars.SONAR_ORGANIZATION != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: pytest
+          path: backend
+      - uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.qualitygate.wait=true
